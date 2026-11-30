@@ -64,7 +64,13 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
 .stagebox{display:grid;place-items:center;min-height:0}
 .frame{position:relative;height:100%;max-width:100%;aspect-ratio:16/9;border-radius:clamp(14px,2vw,26px);overflow:hidden;background:#1b1a4a;box-shadow:0 30px 60px rgba(4,3,24,.55),0 0 0 6px rgba(255,255,255,.07);transition:transform .55s cubic-bezier(.34,1.4,.64,1),opacity .35s}
 .frame.out{transform:scale(.9) translateY(14px);opacity:0;transition:transform .3s ease-in,opacity .3s}
-.frame img{width:100%;height:100%;object-fit:cover;display:block}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.frame .teaser{transform-origin:50% 55%}
+.frame .rebus,.frame .missing{opacity:0;transform:scale(1.12) rotate(-1.5deg);transition:opacity .45s ease,transform .7s cubic-bezier(.34,1.56,.64,1);pointer-events:none}
+.frame.hint .rebus,.frame.hint .missing{opacity:1;transform:none;pointer-events:auto}
+.frame.beat .teaser{animation:pump .4225s ease-out infinite}
+@keyframes pump{0%{transform:scale(1.03);filter:brightness(1.18) saturate(1.15)}100%{transform:scale(1);filter:none}}
+@media (prefers-reduced-motion:reduce){.frame.beat .teaser{animation:none}}
 .missing{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;gap:6px;align-content:center}
 .missing .tile{animation:none;width:clamp(60px,9vw,110px);margin:0 auto 6px}
 .missing p{margin:0 0 10px;color:var(--muted);font-size:17px;max-width:28em}
@@ -149,7 +155,7 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
   <main class="stagebox"><div class="frame" id="frame"></div></main>
   <section class="plaque" id="plaque" aria-live="polite">
     <div class="flip">
-      <div class="face front">Welches Kinderlied ist gesucht?</div>
+      <div class="face front" id="q">Hört hin! Welches Lied ist das?</div>
       <div class="face back"><div><div class="a" id="ans"></div><div class="k" id="key"></div></div></div>
     </div>
   </section>
@@ -166,7 +172,7 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
       <button class="clay ghost" id="full" title="Vollbild (F)">Vollbild</button>
     </div>
     <div class="beads" id="beads"></div>
-    <p class="keys">Pfeiltasten oder Presenter zum Blättern · Leertaste zeigt die Lösung · Ziffern 1 bis 4 geben dem Team einen Punkt (mit Shift einen abziehen) · P Melodie · K Techno · T Timer · F Vollbild · H Start</p>
+    <p class="keys">Pfeiltasten oder Presenter zum Blättern · Leertaste: Song, Tipp, Lösung · Ziffern 1 bis 4 geben dem Team einen Punkt (mit Shift einen abziehen) · P Melodie · K Techno · T Timer · F Vollbild · H Start</p>
   </footer>
 </section>
 
@@ -204,7 +210,7 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const KEY='kinderlieder-raetsel-v3';
 let S={i:0,teams:[{n:'Rätselteam',p:0}],seen:[],view:'intro'};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&Array.isArray(o.teams))S=Object.assign(S,o)}catch(e){}
-const local={};let shown=false,sound=true,ctx=null,tick=null,left=30;
+const local={};let stage=0,played=false,shown=false,sound=true,ctx=null,tick=null,left=30;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 window.claude?.hot?.snapshot?.(()=>S);
 /* stars */
@@ -231,7 +237,7 @@ $('names').addEventListener('input',e=>{const k=+e.target.id.slice(2);if(S.teams
 $('less').addEventListener('click',()=>{S.teams.pop();save();names()});
 $('more').addEventListener('click',()=>{S.teams.push({n:'Team '+(S.teams.length+1),p:0});save();names()});
 function show(v){S.view=v;save();['intro','game','end'].forEach(x=>$(x).classList.toggle('on',x===v))}
-$('start').addEventListener('click',()=>{show('game');draw(true);blip()});
+$('start').addEventListener('click',()=>{stage=0;shown=false;startTeaser();show('game');draw(true);blip()});
 /* game */
 function teams(pop){
   $('teams').innerHTML=S.teams.map((t,k)=>'<button class="clay team'+(pop===k?' pop':'')+'" data-t="'+k+'" title="Klick: +1 Punkt · Shift-Klick: −1" style="box-shadow:inset 0 3px 0 rgba(255,255,255,.25),inset 0 -5px 0 rgba(0,0,0,.2),0 0 0 3px '+TC[k]+'">'+esc(t.n)+'<b>'+t.p+'</b></button>').join('');
@@ -239,12 +245,15 @@ function teams(pop){
 function point(k,d){const t=S.teams[k];if(!t)return;t.p=Math.max(0,t.p+d);save();teams(k);if(d>0)blip()}
 $('teams').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)point(+b.dataset.t,e.shiftKey?-1:1)});
 function picture(){
-  const f=$('frame'),i=S.i,img=new Image();
+  const f=$('frame'),i=S.i,img=new Image(),E0=window.EMBED||{};
+  f.innerHTML='';const tz=new Image();tz.className='teaser';tz.alt='Startbild';tz.src=E0.start||'img/start.jpg';f.appendChild(tz);syncStage();
+  img.className='rebus';
   img.alt='Bilderrätsel '+(i+1);
-  img.onload=()=>{f.innerHTML='';f.appendChild(img)};
-  img.onerror=()=>{f.innerHTML='<div class="missing"><div class="tile clay d">?</div><p>Für Rätsel '+(i+1)+' fehlt noch das Bild. Zieh die Datei hierher oder wähle sie aus.</p><label class="clay pick" style="display:inline-flex;align-items:center;min-height:48px;padding:0 20px;font:600 17px Fredoka,sans-serif;cursor:pointer;justify-self:center">Bild auswählen<input type="file" accept="image/*" id="pickf"></label></div>';$('pickf').addEventListener('change',e=>{const x=e.target.files[0];if(x)useFile(x)})};
+  img.onload=()=>{if(S.i===i)f.appendChild(img)};
+  img.onerror=()=>{f.insertAdjacentHTML('beforeend','<div class="missing"><div class="tile clay d">?</div><p>Für Rätsel '+(i+1)+' fehlt noch das Bild. Zieh die Datei hierher oder wähle sie aus.</p><label class="clay pick" style="display:inline-flex;align-items:center;min-height:48px;padding:0 20px;font:600 17px Fredoka,sans-serif;cursor:pointer;justify-self:center">Bild auswählen<input type="file" accept="image/*" id="pickf"></label></div>');$('pickf').addEventListener('change',e=>{const x=e.target.files[0];if(x)useFile(x)})};
   const E=window.EMBED||{};img.src=local[i]||(E.img&&E.img[i])||('img/raetsel-'+String(i+1).padStart(2,'0')+'.jpg');
 }
+function syncStage(){$('frame').classList.toggle('hint',stage>0)}
 function useFile(x){local[S.i]=URL.createObjectURL(x);picture()}
 function draw(fresh){
   const r=R[S.i];
@@ -252,7 +261,9 @@ function draw(fresh){
   $('num').textContent='Rätsel '+(S.i+1)+' von '+R.length;
   $('ans').textContent=r.song;$('key').textContent=r.key;
   $('plaque').classList.toggle('open',shown);
-  $('reveal').textContent=shown?'Lösung verbergen':'Lösung zeigen';
+  $('reveal').textContent=stage===0&&!played?'⚡ Song starten':['Tipp: Bild zeigen','Lösung zeigen','Lösung verbergen'][stage];
+  $('q').textContent=stage===0?'Hört hin! Welches Lied ist das?':'Tipp: Welches Kinderlied ist gesucht?';
+  syncStage();
   $('prev').disabled=S.i===0;
   $('next').textContent=S.i===R.length-1?'Zum Finale ›':'Weiter ›';
   $('beads').innerHTML=R.map((x,n)=>'<button class="clay bead'+(n===S.i?' on':'')+(S.seen.includes(n)?' done':'')+'" data-n="'+n+'" aria-label="Rätsel '+(n+1)+'" style="background:'+LV[x.lvl][1]+'">'+(n+1)+'</button>').join('');
@@ -262,9 +273,9 @@ function draw(fresh){
 function go(n){
   if(n===R.length){finale();return}
   if(n<0||n>=R.length||n===S.i)return;
-  stopT();stopMel();shown=false;S.i=n;save();
+  stopT();stopMel();stage=0;shown=false;S.i=n;save();
   const f=$('frame');f.classList.add('out');$('plaque').classList.remove('open');
-  setTimeout(()=>{draw(true);requestAnimationFrame(()=>f.classList.remove('out'))},calm?0:300);
+  startTeaser();setTimeout(()=>{draw(true);requestAnimationFrame(()=>f.classList.remove('out'))},calm?0:300);
 }
 /* melody: plays audio/raetsel-XX.mp3 or a file dropped onto the stage */
 const aud=new Audio();const localA={};let askOnFail=false;
@@ -356,22 +367,31 @@ function playMel(ask){
 }
 /* Rave-Song (eigener KI-Track pro Lied), Fallback: Browser-Techno */
 const rav=new Audio();rav.preload='none';let ravTok=0;
-rav.addEventListener('ended',()=>$('tek').classList.remove('playing'));
+rav.addEventListener('ended',()=>{$('tek').classList.remove('playing');$('frame').classList.remove('beat')});
 function raveSrc(i){const E=window.EMBED||{};return (E.rave&&E.rave[i])||('rave/rave-'+String(i+1).padStart(2,'0')+'.mp3')}
 function playRave(){
   const i=S.i,r=R[i];
   const tok=++ravTok;
-  try{rav.src=raveSrc(i);rav.currentTime=0;rav.volume=1;$('tek').classList.add('playing');
-    const p=rav.play();if(p)p.catch(err=>{if(tok!==ravTok||S.i!==i||(err&&err.name==='AbortError'))return;if(r.mel)techno(r,i);else $('tek').classList.remove('playing')})}
+  try{rav.src=raveSrc(i);rav.currentTime=0;rav.volume=1;$('tek').classList.add('playing');$('frame').classList.add('beat');
+    const p=rav.play();if(p)p.catch(err=>{if(tok!==ravTok||S.i!==i||(err&&err.name==='AbortError'))return;if(err&&err.name==='NotAllowedError'){$('tek').classList.remove('playing');$('frame').classList.remove('beat');return}if(r.mel)techno(r,i);else $('tek').classList.remove('playing')})}
   catch(e){if(r.mel)techno(r,i)}
 }
-function stopMel(){ravTok++;try{aud.pause()}catch(e){}try{rav.pause();rav.removeAttribute('src');rav.load()}catch(e){}stopBox();$('mel').classList.remove('playing');$('tek').classList.remove('playing')}
+function stopMel(){ravTok++;try{aud.pause()}catch(e){}try{rav.pause();rav.removeAttribute('src');rav.load()}catch(e){}stopBox();$('mel').classList.remove('playing');$('tek').classList.remove('playing');$('frame').classList.remove('beat')}
 const ravOn=()=>!rav.paused||!!(box&&box.token),melOn=()=>!aud.paused||!!(box&&!box.token);
 $('mel').addEventListener('click',()=>{const on=melOn();stopMel();if(!on)playMel(true)});
-$('tek').addEventListener('click',()=>{const on=ravOn();stopMel();if(!on)playRave()});
+$('tek').addEventListener('click',()=>{const on=ravOn();stopMel();if(!on){played=true;playRave()}draw()});
 delete S.techno;
 $('pickA').addEventListener('change',e=>{const x=e.target.files[0];if(x){localA[S.i]=URL.createObjectURL(x);aud.src=localA[S.i];playMel(false)}e.target.value=''});
-function reveal(){shown=!shown;if(shown){if(!S.seen.includes(S.i))S.seen.push(S.i);save();stopT();tada();burst(140);setTimeout(()=>{if(shown)playMel(false)},calm?0:650)}else stopMel();draw()}
+/* Ablauf je Rätsel: 0 Startbild + Techno, 1 Bild-Tipp, 2 Lösung + echte Melodie */
+function startTeaser(){played=false}
+function setStage(s){
+  const from=stage;stage=s;shown=s===2;
+  if(s===2){if(!S.seen.includes(S.i))S.seen.push(S.i);save();stopT();stopMel();tada();burst(140);setTimeout(()=>{if(stage===2)playMel(false)},calm?0:650)}
+  else if(from===2)stopMel();
+  if(s===1&&from===0)burst(40);
+  draw();
+}
+function reveal(){if(stage===0&&!played){played=true;playRave();draw();return}setStage(stage===0?1:stage===1?2:1)}
 $('beads').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(b)go(+b.dataset.n)});
 $('prev').addEventListener('click',()=>go(S.i-1));
 $('next').addEventListener('click',()=>go(S.i+1));
@@ -402,10 +422,10 @@ function finale(){
   tada();setTimeout(()=>burst(220),250);
 }
 $('back').addEventListener('click',()=>{show('game');draw(true)});
-function newRound(){S.i=0;S.seen=[];S.teams.forEach(t=>t.p=0);shown=false;save();names();show('intro')}
+function newRound(){S.i=0;S.seen=[];S.teams.forEach(t=>t.p=0);stage=0;shown=false;save();names();show('intro')}
 $('again').addEventListener('click',newRound);
 $('reset').addEventListener('click',newRound);
-function home(){stopT();stopMel();shown=false;$('plaque').classList.remove('open');names();show('intro')}
+function home(){stopT();stopMel();stage=0;shown=false;$('plaque').classList.remove('open');names();show('intro')}
 $('home').addEventListener('click',home);$('home2').addEventListener('click',home);
 /* drop */
 const fr=$('frame');
