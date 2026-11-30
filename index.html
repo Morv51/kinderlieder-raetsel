@@ -83,7 +83,8 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
 .ring{width:56px;height:56px;padding:0;border-radius:50%;position:relative}
 .ring svg{position:absolute;inset:4px;width:48px;height:48px;transform:rotate(-90deg)}
 .ring span{font:700 17px Fredoka,sans-serif;font-variant-numeric:tabular-nums;position:relative}
-#tek.on{background:linear-gradient(180deg,#ff7ad9,#c2289b);color:#fff}
+#tek{background:linear-gradient(180deg,#ff8fe0,#c2289b);color:#fff}
+#tek.playing{background:linear-gradient(180deg,#ffd36e,#f0942a);color:#3a1d00}
 #mel.playing{background:linear-gradient(180deg,#9ee8b6,#4dbb79);color:#14301f}
 .ring.warn{background:linear-gradient(180deg,#ffa391,#e8644f)}
 .beads{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
@@ -159,7 +160,7 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
       <button class="clay ghost" id="next">Weiter ›</button>
       <button class="clay ghost ring" id="timer" title="30-Sekunden-Timer (T)"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="4"/><circle id="arc" cx="24" cy="24" r="21" fill="none" stroke="#ffdc7d" stroke-width="4" stroke-linecap="round" stroke-dasharray="131.95" stroke-dashoffset="0"/></svg><span id="tnum">30</span></button>
       <button class="clay ghost" id="mel" title="Melodie abspielen oder stoppen (P)">♪ Melodie</button>
-      <button class="clay ghost" id="tek" title="Techno-Version an oder aus (K)">Techno aus</button>
+      <button class="clay" id="tek" title="Techno-Version abspielen oder stoppen (K)">⚡ Techno</button>
       <input type="file" accept="audio/*" id="pickA" hidden>
       <button class="clay ghost" id="snd" title="Ton an oder aus (M)">Ton an</button>
       <button class="clay ghost" id="full" title="Vollbild (F)">Vollbild</button>
@@ -303,7 +304,7 @@ function noise(){if(noiseBuf)return noiseBuf;const b=ctx.createBuffer(1,ctx.samp
 async function techno(r,idx){
   try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){return}
   stopBox();
-  const token={};box={out:null,wet:null,token};$('mel').classList.add('playing');
+  const token={};box={out:null,wet:null,token};$('tek').classList.add('playing');
   const vSong=await vox('r'+String(idx+1).padStart(2,'0')),vCome=await vox('comeon'),vEnd=await vox('lauter');
   if(!box||box.token!==token)return;
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.15;
@@ -342,31 +343,33 @@ async function techno(r,idx){
   say(vCome,t0+(intro-2)*b,1.3);
   say(vEnd,t0+(intro+melBeats)*b,1.5);
   const end=t0+total*b+1.5;
-  boxT=setTimeout(()=>{if(box&&box.token===token){$('mel').classList.remove('playing');box=null}},(end-ctx.currentTime)*1000);
+  boxT=setTimeout(()=>{if(box&&box.token===token){$('tek').classList.remove('playing');box=null}},(end-ctx.currentTime)*1000);
 }
 window.__tk=()=>({box:!!(box&&box.out),vox:Object.values(VOX).filter(Boolean).length,rave:typeof rav!=="undefined"&&!rav.paused?rav.src.split("/").pop().slice(0,40)+"@"+rav.currentTime.toFixed(1):null});
 function playMel(ask){
   if(!sound&&!ask)return;
+  if(!ask&&ravOn())return;
+  stopMel();
   const r=R[S.i];
-  if(S.techno){playRave();return}
   if(!localA[S.i]&&r.mel){musicBox(r);return}
   askOnFail=!!ask;try{if(!aud.src.endsWith(melSrc()))aud.src=melSrc();aud.currentTime=0;const p=aud.play();$('mel').classList.add('playing');if(p)p.catch(()=>$('mel').classList.remove('playing'))}catch(e){}
 }
 /* Rave-Song (eigener KI-Track pro Lied), Fallback: Browser-Techno */
-const rav=new Audio();rav.preload='none';
-rav.addEventListener('ended',()=>$('mel').classList.remove('playing'));
+const rav=new Audio();rav.preload='none';let ravTok=0;
+rav.addEventListener('ended',()=>$('tek').classList.remove('playing'));
 function raveSrc(i){const E=window.EMBED||{};return (E.rave&&E.rave[i])||('rave/rave-'+String(i+1).padStart(2,'0')+'.mp3')}
 function playRave(){
   const i=S.i,r=R[i];
-  try{rav.pause();rav.src=raveSrc(i);rav.currentTime=0;rav.volume=1;$('mel').classList.add('playing');
-    const p=rav.play();if(p)p.catch(()=>{if(S.i===i&&r.mel)techno(r,i);else $('mel').classList.remove('playing')})}
+  const tok=++ravTok;
+  try{rav.src=raveSrc(i);rav.currentTime=0;rav.volume=1;$('tek').classList.add('playing');
+    const p=rav.play();if(p)p.catch(err=>{if(tok!==ravTok||S.i!==i||(err&&err.name==='AbortError'))return;if(r.mel)techno(r,i);else $('tek').classList.remove('playing')})}
   catch(e){if(r.mel)techno(r,i)}
 }
-function stopMel(){try{aud.pause()}catch(e){}try{rav.pause()}catch(e){}stopBox();$('mel').classList.remove('playing')}
-$('mel').addEventListener('click',()=>{if(!aud.paused||!rav.paused||box){stopMel();return}playMel(true)});
-function tekLabel(){$('tek').textContent=S.techno?'Techno an':'Techno aus';$('tek').classList.toggle('on',!!S.techno)}
-$('tek').addEventListener('click',()=>{S.techno=!S.techno;save();tekLabel();stopMel();if(S.techno)blip();if(shown)playMel(true)});
-tekLabel();
+function stopMel(){ravTok++;try{aud.pause()}catch(e){}try{rav.pause();rav.removeAttribute('src');rav.load()}catch(e){}stopBox();$('mel').classList.remove('playing');$('tek').classList.remove('playing')}
+const ravOn=()=>!rav.paused||!!(box&&box.token),melOn=()=>!aud.paused||!!(box&&!box.token);
+$('mel').addEventListener('click',()=>{const on=melOn();stopMel();if(!on)playMel(true)});
+$('tek').addEventListener('click',()=>{const on=ravOn();stopMel();if(!on)playRave()});
+delete S.techno;
 $('pickA').addEventListener('change',e=>{const x=e.target.files[0];if(x){localA[S.i]=URL.createObjectURL(x);aud.src=localA[S.i];playMel(false)}e.target.value=''});
 function reveal(){shown=!shown;if(shown){if(!S.seen.includes(S.i))S.seen.push(S.i);save();stopT();tada();burst(140);setTimeout(()=>{if(shown)playMel(false)},calm?0:650)}else stopMel();draw()}
 $('beads').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(b)go(+b.dataset.n)});
