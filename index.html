@@ -81,6 +81,7 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
 .ring{width:56px;height:56px;padding:0;border-radius:50%;position:relative}
 .ring svg{position:absolute;inset:4px;width:48px;height:48px;transform:rotate(-90deg)}
 .ring span{font:700 17px Fredoka,sans-serif;font-variant-numeric:tabular-nums;position:relative}
+#tek.on{background:linear-gradient(180deg,#ff7ad9,#c2289b);color:#fff}
 #mel.playing{background:linear-gradient(180deg,#9ee8b6,#4dbb79);color:#14301f}
 .ring.warn{background:linear-gradient(180deg,#ffa391,#e8644f)}
 .beads{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
@@ -154,12 +155,13 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
       <button class="clay ghost" id="next">Weiter ›</button>
       <button class="clay ghost ring" id="timer" title="30-Sekunden-Timer (T)"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="4"/><circle id="arc" cx="24" cy="24" r="21" fill="none" stroke="#ffdc7d" stroke-width="4" stroke-linecap="round" stroke-dasharray="131.95" stroke-dashoffset="0"/></svg><span id="tnum">30</span></button>
       <button class="clay ghost" id="mel" title="Melodie abspielen oder stoppen (P)">♪ Melodie</button>
+      <button class="clay ghost" id="tek" title="Techno-Version an oder aus (K)">Techno aus</button>
       <input type="file" accept="audio/*" id="pickA" hidden>
       <button class="clay ghost" id="snd" title="Ton an oder aus (M)">Ton an</button>
       <button class="clay ghost" id="full" title="Vollbild (F)">Vollbild</button>
     </div>
     <div class="beads" id="beads"></div>
-    <p class="keys">Pfeiltasten oder Presenter zum Blättern · Leertaste zeigt die Lösung · Ziffern 1 bis 4 geben dem Team einen Punkt (mit Shift einen abziehen) · P Melodie · T Timer · F Vollbild</p>
+    <p class="keys">Pfeiltasten oder Presenter zum Blättern · Leertaste zeigt die Lösung · Ziffern 1 bis 4 geben dem Team einen Punkt (mit Shift einen abziehen) · P Melodie · K Techno · T Timer · F Vollbild</p>
   </footer>
 </section>
 
@@ -284,14 +286,72 @@ function musicBox(r){
   return true;
 }
 function stopBox(){clearTimeout(boxT);if(box){const b=box;try{b.out.gain.setTargetAtTime(0,ctx.currentTime,.05);setTimeout(()=>{try{b.out.disconnect();b.wet.disconnect()}catch(e){}},400)}catch(e){}}box=null}
+/* techno mode: beat + supersaw lead on the real melody + MC shouts (vox/*.mp3) */
+const VOX={};let noiseBuf=null;
+async function vox(key){
+  if(key in VOX)return VOX[key];
+  VOX[key]=null;
+  try{const E=window.EMBED||{};const src=(E.vox&&E.vox[key])||('vox/'+key+'.mp3');const ab=await (await fetch(src)).arrayBuffer();VOX[key]=await new Promise((res,rej)=>ctx.decodeAudioData(ab,res,rej))}catch(e){VOX[key]=null}
+  return VOX[key];
+}
+function noise(){if(noiseBuf)return noiseBuf;const b=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return noiseBuf=b}
+async function techno(r,idx){
+  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){return}
+  stopBox();
+  const token={};box={out:null,wet:null,token};$('mel').classList.add('playing');
+  const vSong=await vox('r'+String(idx+1).padStart(2,'0')),vCome=await vox('comeon'),vEnd=await vox('lauter');
+  if(!box||box.token!==token)return;
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.15;
+  const lim=ctx.createDynamicsCompressor();lim.threshold.value=-6;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.08;const mst=ctx.createGain();mst.gain.value=.95;
+  const out=ctx.createGain();out.gain.value=.6;out.connect(comp).connect(lim).connect(mst).connect(ctx.destination);
+  const music=ctx.createGain();music.connect(out);
+  const dl=ctx.createDelay(1),fb=ctx.createGain(),wet=ctx.createGain();
+  const BPM=150,b=60/BPM;dl.delayTime.value=b*.75;fb.gain.value=.3;wet.gain.value=.18;dl.connect(fb).connect(dl);dl.connect(wet).connect(out);
+  box={out,wet,token};
+  const t0=ctx.currentTime+.1;
+  const N=noise();
+  const kick=t=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(1.1,t);g.gain.exponentialRampToValueAtTime(.001,t+.38);o.connect(g).connect(out);o.start(t);o.stop(t+.4);music.gain.setValueAtTime(.35,t);music.gain.linearRampToValueAtTime(1,t+b*.45)};
+  const hat=(t,v)=>{const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();s.buffer=N;f.type='highpass';f.frequency.value=7500;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.06);s.connect(f).connect(g).connect(out);s.start(t,Math.random()*.5,.08)};
+  const clap=t=>{[0,.012,.024].forEach(o=>{const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();s.buffer=N;f.type='bandpass';f.frequency.value=1600;f.Q.value=.8;g.gain.setValueAtTime(.55,t+o);g.gain.exponentialRampToValueAtTime(.001,t+o+.14);s.connect(f).connect(g).connect(out);s.start(t+o,Math.random()*.5,.16)})};
+  const bass=(t,f)=>{const o=ctx.createOscillator(),fl=ctx.createBiquadFilter(),g=ctx.createGain();o.type='sawtooth';o.frequency.value=f;fl.type='lowpass';fl.frequency.setValueAtTime(900,t);fl.frequency.exponentialRampToValueAtTime(200,t+b*.45);g.gain.setValueAtTime(.32,t);g.gain.exponentialRampToValueAtTime(.001,t+b*.48);o.connect(fl).connect(g).connect(music);o.start(t);o.stop(t+b*.5)};
+  const lead=(t,f,len)=>{const g=ctx.createGain(),fl=ctx.createBiquadFilter();fl.type='lowpass';fl.frequency.value=4200;fl.Q.value=2;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.16,t+.008);g.gain.setValueAtTime(.13,t+len*.75);g.gain.exponentialRampToValueAtTime(.001,t+len*.98);fl.connect(g);g.connect(music);g.connect(dl);[-14,-5,0,6,13].forEach(c=>{const o=ctx.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=c;o.connect(fl);o.start(t);o.stop(t+len)});const s=ctx.createOscillator();s.type='square';s.frequency.value=f/2;const sg=ctx.createGain();sg.gain.value=.25;s.connect(sg).connect(fl);s.start(t);s.stop(t+len)};
+  const say=(buf,t,v)=>{if(!buf)return;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=buf;g.gain.value=v||1.4;s.connect(g).connect(out);s.start(t)};
+  /* melody on the grid: one melody unit = one beat, except tunes written in eighths */
+  const unit=r.bpm>=250?.5:1;
+  const notes=r.mel.trim().split(/\s+/).map(tok=>{const [n,d]=tok.split(':');return {f:hz(n),d:(d?parseFloat(d):1)*unit}});
+  let mb=0;const mel=[];do{for(const x of notes){if(mb>=48)break;mel.push({...x,at:mb});mb+=x.d}mb=Math.ceil(mb/4)*4}while(mb<28);
+  const melBeats=Math.ceil(mb/4)*4;
+  const root=(()=>{let f=notes[notes.length-1].f;while(f>70)f/=2;return f})();
+  const intro=8,total=intro+melBeats+4;
+  /* intro riser */
+  const rs=ctx.createBufferSource(),rf=ctx.createBiquadFilter(),rg=ctx.createGain();rs.buffer=N;rs.loop=true;rf.type='bandpass';rf.Q.value=3;rf.frequency.setValueAtTime(400,t0);rf.frequency.exponentialRampToValueAtTime(7000,t0+intro*b);rg.gain.setValueAtTime(.001,t0);rg.gain.exponentialRampToValueAtTime(.35,t0+intro*b);rg.gain.linearRampToValueAtTime(0,t0+intro*b+.05);rs.connect(rf).connect(rg).connect(out);rs.start(t0);rs.stop(t0+intro*b+.1);
+  say(vSong,t0+.05,1.5);
+  for(let i=0;i<total;i++){
+    const t=t0+i*b,main=i>=intro&&i<intro+melBeats;
+    if(i>=4&&i<total-2||main)kick(t);
+    if(i>=2)hat(t+b/2,.22);
+    if(main){hat(t+b/4,.08);hat(t+3*b/4,.08);bass(t+b/2,root);if(i%2===1)clap(t)}
+    else if(i>=4&&i<intro&&i%2===1)clap(t);
+  }
+  mel.forEach(x=>{if(x.f)lead(t0+(intro+x.at)*b,x.f,Math.max(.12,x.d*b))});
+  say(vCome,t0+(intro-2)*b,1.3);
+  say(vEnd,t0+(intro+melBeats)*b,1.5);
+  const end=t0+total*b+1.5;
+  boxT=setTimeout(()=>{if(box&&box.token===token){$('mel').classList.remove('playing');box=null}},(end-ctx.currentTime)*1000);
+}
+window.__tk=()=>({box:!!(box&&box.out),vox:Object.values(VOX).filter(Boolean).length});
 function playMel(ask){
   if(!sound&&!ask)return;
   const r=R[S.i];
+  if(S.techno&&r.mel){techno(r,S.i);return}
   if(!localA[S.i]&&r.mel){musicBox(r);return}
   askOnFail=!!ask;try{if(!aud.src.endsWith(melSrc()))aud.src=melSrc();aud.currentTime=0;const p=aud.play();$('mel').classList.add('playing');if(p)p.catch(()=>$('mel').classList.remove('playing'))}catch(e){}
 }
 function stopMel(){try{aud.pause()}catch(e){}stopBox();$('mel').classList.remove('playing')}
 $('mel').addEventListener('click',()=>{if(!aud.paused||box){stopMel();return}playMel(true)});
+function tekLabel(){$('tek').textContent=S.techno?'Techno an':'Techno aus';$('tek').classList.toggle('on',!!S.techno)}
+$('tek').addEventListener('click',()=>{S.techno=!S.techno;save();tekLabel();stopMel();if(S.techno)blip();if(shown)playMel(true)});
+tekLabel();
 $('pickA').addEventListener('change',e=>{const x=e.target.files[0];if(x){localA[S.i]=URL.createObjectURL(x);aud.src=localA[S.i];playMel(false)}e.target.value=''});
 function reveal(){shown=!shown;if(shown){if(!S.seen.includes(S.i))S.seen.push(S.i);save();stopT();tada();burst(140);setTimeout(()=>{if(shown)playMel(false)},calm?0:650)}else stopMel();draw()}
 $('beads').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(b)go(+b.dataset.n)});
@@ -343,6 +403,7 @@ document.addEventListener('keydown',e=>{
   else if(k===' '||k==='Enter'||k==='ArrowDown'||k==='b'||k==='.'){e.preventDefault();reveal()}
   else if(k==='t'||k==='T')timer();
   else if(k==='p'||k==='P')$('mel').click();
+  else if(k==='k'||k==='K')$('tek').click();
   else if(/^[1-4!"§$]$/.test(k)){const map={'!':1,'"':2,'§':3,'$':4};const n=map[k]||+k;point(n-1,e.shiftKey?-1:1)}
 });
 names();paintT();
