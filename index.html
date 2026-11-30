@@ -339,16 +339,26 @@ async function techno(r,idx){
   const end=t0+total*b+1.5;
   boxT=setTimeout(()=>{if(box&&box.token===token){$('mel').classList.remove('playing');box=null}},(end-ctx.currentTime)*1000);
 }
-window.__tk=()=>({box:!!(box&&box.out),vox:Object.values(VOX).filter(Boolean).length});
+window.__tk=()=>({box:!!(box&&box.out),vox:Object.values(VOX).filter(Boolean).length,rave:typeof rav!=="undefined"&&!rav.paused?rav.src.split("/").pop().slice(0,40)+"@"+rav.currentTime.toFixed(1):null});
 function playMel(ask){
   if(!sound&&!ask)return;
   const r=R[S.i];
-  if(S.techno&&r.mel){techno(r,S.i);return}
+  if(S.techno){playRave();return}
   if(!localA[S.i]&&r.mel){musicBox(r);return}
   askOnFail=!!ask;try{if(!aud.src.endsWith(melSrc()))aud.src=melSrc();aud.currentTime=0;const p=aud.play();$('mel').classList.add('playing');if(p)p.catch(()=>$('mel').classList.remove('playing'))}catch(e){}
 }
-function stopMel(){try{aud.pause()}catch(e){}stopBox();$('mel').classList.remove('playing')}
-$('mel').addEventListener('click',()=>{if(!aud.paused||box){stopMel();return}playMel(true)});
+/* Rave-Song (eigener KI-Track pro Lied), Fallback: Browser-Techno */
+const rav=new Audio();rav.preload='none';
+rav.addEventListener('ended',()=>$('mel').classList.remove('playing'));
+function raveSrc(i){const E=window.EMBED||{};return (E.rave&&E.rave[i])||('rave/rave-'+String(i+1).padStart(2,'0')+'.mp3')}
+function playRave(){
+  const i=S.i,r=R[i];
+  try{rav.pause();rav.src=raveSrc(i);rav.currentTime=0;rav.volume=1;$('mel').classList.add('playing');
+    const p=rav.play();if(p)p.catch(()=>{if(S.i===i&&r.mel)techno(r,i);else $('mel').classList.remove('playing')})}
+  catch(e){if(r.mel)techno(r,i)}
+}
+function stopMel(){try{aud.pause()}catch(e){}try{rav.pause()}catch(e){}stopBox();$('mel').classList.remove('playing')}
+$('mel').addEventListener('click',()=>{if(!aud.paused||!rav.paused||box){stopMel();return}playMel(true)});
 function tekLabel(){$('tek').textContent=S.techno?'Techno an':'Techno aus';$('tek').classList.toggle('on',!!S.techno)}
 $('tek').addEventListener('click',()=>{S.techno=!S.techno;save();tekLabel();stopMel();if(S.techno)blip();if(shown)playMel(true)});
 tekLabel();
@@ -368,7 +378,7 @@ function full(){try{if(!document.fullscreenElement)document.documentElement.requ
 $('full').addEventListener('click',full);
 /* end */
 function finale(){
-  stopT();show('end');
+  stopT();stopMel();show('end');
   const t=S.teams.slice().sort((a,b)=>b.p-a.p),max=Math.max(1,...S.teams.map(x=>x.p));
   if(!t.length){$('endtitle').textContent='Alle '+R.length+' Lieder erraten?';$('podium').innerHTML='';}
   else if(t.length===1){
