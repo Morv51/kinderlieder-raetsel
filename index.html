@@ -66,6 +66,12 @@ h1,h2{font-family:Fredoka,sans-serif;letter-spacing:-.02em;line-height:1.05;marg
 .frame.out{transform:scale(.9) translateY(14px);opacity:0;transition:transform .3s ease-in,opacity .3s}
 .frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .frame .teaser{transform-origin:50% 55%}
+.frame .qnum{position:absolute;left:4.5%;top:7%;z-index:2;display:flex;flex-direction:column;align-items:center;line-height:1;padding:.32em .7em .38em;border-radius:.55em;font-family:Fredoka,sans-serif;font-size:clamp(14px,2.6vw,46px);transform:rotate(-5deg);transition:opacity .35s ease,transform .45s cubic-bezier(.34,1.56,.64,1)}
+.frame .qnum span{font-weight:600;font-size:.62em;letter-spacing:.04em;text-transform:uppercase;opacity:.85}
+.frame .qnum b{font-weight:700;font-size:1.9em;margin-top:.04em}
+.frame.hint .qnum{opacity:0;transform:rotate(-5deg) scale(.7)}
+.frame.beat .qnum{animation:qpump .4225s ease-out infinite}
+@keyframes qpump{0%{transform:rotate(-5deg) scale(1.07)}100%{transform:rotate(-5deg) scale(1)}}
 .frame .rebus,.frame .missing{opacity:0;transform:scale(1.12) rotate(-1.5deg);transition:opacity .45s ease,transform .7s cubic-bezier(.34,1.56,.64,1);pointer-events:none}
 .frame.hint .rebus,.frame.hint .missing{opacity:1;transform:none;pointer-events:auto}
 .frame.beat .teaser{animation:pump .4225s ease-out infinite}
@@ -246,7 +252,7 @@ function point(k,d){const t=S.teams[k];if(!t)return;t.p=Math.max(0,t.p+d);save()
 $('teams').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)point(+b.dataset.t,e.shiftKey?-1:1)});
 function picture(){
   const f=$('frame'),i=S.i,img=new Image(),E0=window.EMBED||{};
-  f.innerHTML='';const tz=new Image();tz.className='teaser';tz.alt='Startbild';tz.src=E0.start||'img/start.jpg';f.appendChild(tz);syncStage();
+  f.innerHTML='';const tz=new Image();tz.className='teaser';tz.alt='Startbild';tz.src=E0.start||'img/start.jpg';f.appendChild(tz);f.insertAdjacentHTML('beforeend','<div class="qnum clay"><span>Frage</span><b>'+(i+1)+'</b></div>');syncStage();
   img.className='rebus';
   img.alt='Bilderrätsel '+(i+1);
   img.onload=()=>{if(S.i===i)f.appendChild(img)};
